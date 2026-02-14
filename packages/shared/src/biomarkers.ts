@@ -5,7 +5,18 @@ export const BiomarkerNameSchema = z.enum([
   'LDL',
   'HDL',
   'Triglycerides',
-  'FastingGlucose'
+  'FastingGlucose',
+  'TSH',
+  'T3',
+  'T4',
+  'VitaminD',
+  'VitaminB12',
+  'Creatinine',
+  'ALT',
+  'AST',
+  'Hemoglobin',
+  'WBC',
+  'Platelet'
 ]);
 
 export type BiomarkerName = z.infer<typeof BiomarkerNameSchema>;

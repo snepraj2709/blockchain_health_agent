@@ -1,4 +1,5 @@
 import { ExtractorResponseSchema, type NormalizedBiomarker } from '@health-agent/shared';
+import { Blob } from 'node:buffer';
 
 import { ExtractorUnavailableError } from '../errors';
 
@@ -6,8 +7,8 @@ export interface ExtractInput {
   fileBuffer: Buffer;
   fileName: string;
   mimeType: string;
-  sizeBytes: number;
-  sha256: string;
+  userId?: string;
+  reportId?: string;
 }
 
 export class ExtractorClient {
@@ -22,23 +23,31 @@ export class ExtractorClient {
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
+      const formData = new FormData();
+      formData.append(
+        'file',
+        new Blob([input.fileBuffer], { type: input.mimeType }),
+        input.fileName
+      );
+      if (input.userId) {
+        formData.append('userId', input.userId);
+      }
+      if (input.reportId) {
+        formData.append('reportId', input.reportId);
+      }
+
       const response = await fetch(`${normalizedBaseUrl}/extract`, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          fileName: input.fileName,
-          mimeType: input.mimeType,
-          sizeBytes: input.sizeBytes,
-          sha256: input.sha256,
-          contentBase64: input.fileBuffer.toString('base64')
-        }),
+        body: formData,
         signal: controller.signal
       });
 
       if (!response.ok) {
-        throw new ExtractorUnavailableError(`Extractor responded with status ${response.status}.`);
+        const body = await response.text().catch(() => '');
+        const suffix = body ? `: ${body}` : '.';
+        throw new ExtractorUnavailableError(
+          `Extractor responded with status ${response.status}${suffix}`
+        );
       }
 
       const payload: unknown = await response.json();

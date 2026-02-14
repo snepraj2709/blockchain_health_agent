@@ -3,3 +3,6 @@ node_modules
 dist
 coverage
 .DS_Store
+services/extractor/.venv
+services/extractor/.venv314
+services/extractor/.pytest_cache

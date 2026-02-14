@@ -6,7 +6,7 @@ Production-oriented monorepo for a health biomarker API.
 
 - `apps/api`: Fastify + TypeScript API with PostgreSQL persistence
 - `packages/shared`: Shared Zod schemas and biomarker domain types
-- `services/extractor`: Placeholder for extractor service
+- `services/extractor`: Python FastAPI PDF -> biomarkers extractor service
 - `services/acp_agent`: Placeholder for ACP agent service
 
 ## Prerequisites
@@ -29,6 +29,14 @@ Start db:
 docker compose up -d db
 ```
 
+Set API environment (extractor URL):
+
+```bash
+cp .env.example .env
+# Ensure this is set in .env:
+# EXTRACTOR_BASE_URL=http://localhost:8001
+```
+
 Install dependencies:
 
 ```bash
@@ -41,16 +49,42 @@ Run migrations:
 npm run migrate:up
 ```
 
+Start extractor locally on port `8001`:
+
+```bash
+cd services/extractor
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn extractor.app:app --host 0.0.0.0 --port 8001
+```
+
 Start api:
 
 ```bash
 npm run api:dev
 ```
 
+Sample upload through API (API calls extractor):
+
+```bash
+curl -X POST "http://localhost:4000/v1/reports/upload" \
+  -F "userId=11111111-1111-1111-1111-111111111111" \
+  -F "file=@/absolute/path/to/report.pdf;type=application/pdf"
+```
+
 Run tests:
 
 ```bash
 npm test
+```
+
+Run extractor tests:
+
+```bash
+cd services/extractor
+source .venv/bin/activate
+pytest -q
 ```
 
 Stop local stack:

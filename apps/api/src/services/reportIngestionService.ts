@@ -53,8 +53,8 @@ export class ReportIngestionService {
         fileBuffer: input.fileBuffer,
         fileName: input.fileName,
         mimeType: input.mimeType,
-        sizeBytes,
-        sha256
+        userId: input.userId,
+        reportId: report.id
       });
 
       await this.biomarkerRepository.insertMany(
