@@ -7,7 +7,7 @@ Production-oriented monorepo for a health biomarker API.
 - `apps/api`: Fastify + TypeScript API with PostgreSQL persistence
 - `packages/shared`: Shared Zod schemas and biomarker domain types
 - `services/extractor`: Python FastAPI PDF -> biomarkers extractor service
-- `services/acp_agent`: Placeholder for ACP agent service
+- `services/acp_agent`: Python ACP/local autonomous monitoring agent runner
 
 ## Prerequisites
 
@@ -65,6 +65,12 @@ Start api:
 npm run api:dev
 ```
 
+Run ACP agent once (local autonomous):
+
+```bash
+cd services/acp_agent && python -m app.main --once --mode local --user 11111111-1111-1111-1111-111111111111
+```
+
 Sample upload through API (API calls extractor):
 
 ```bash
@@ -86,6 +92,10 @@ cd services/extractor
 source .venv/bin/activate
 pytest -q
 ```
+
+For ACP agent setup and ACP mode instructions, see:
+
+- `services/acp_agent/README.md`
 
 Stop local stack:
 
