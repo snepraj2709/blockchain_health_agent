@@ -4,18 +4,124 @@ services:
     container_name: health-agent-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: health_agent
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-health_agent}
     ports:
       - '5432:5432'
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d health_agent']
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-health_agent}']
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 10s
     volumes:
       - postgres-data:/var/lib/postgresql/data
+
+  extractor:
+    build:
+      context: ./services/extractor
+      dockerfile: Dockerfile
+    container_name: health-agent-extractor
+    restart: unless-stopped
+    environment:
+      EXTRACTOR_MAX_PDF_MB: ${EXTRACTOR_MAX_PDF_MB:-10}
+      EXTRACTOR_REQUEST_TIMEOUT_SEC: ${EXTRACTOR_REQUEST_TIMEOUT_SEC:-20}
+      EXTRACTOR_LLM_FALLBACK_ENABLED: ${EXTRACTOR_LLM_FALLBACK_ENABLED:-false}
+      EXTRACTOR_LLM_PROVIDER: ${EXTRACTOR_LLM_PROVIDER:-}
+      EXTRACTOR_LLM_MODEL: ${EXTRACTOR_LLM_MODEL:-}
+      EXTRACTOR_LLM_API_KEY: ${EXTRACTOR_LLM_API_KEY:-}
+      EXTRACTOR_LLM_FALLBACK_CONFIDENCE_THRESHOLD: ${EXTRACTOR_LLM_FALLBACK_CONFIDENCE_THRESHOLD:-0.65}
+      EXTRACTOR_LLM_TIMEOUT_SEC: ${EXTRACTOR_LLM_TIMEOUT_SEC:-20}
+    ports:
+      - '8001:8001'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8001/health", timeout=2)'
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: health-agent-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      extractor:
+        condition: service_healthy
+    environment:
+      API_PORT: 4000
+      API_MAX_UPLOAD_MB: ${API_MAX_UPLOAD_MB:-10}
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-health_agent}
+      EXTRACTOR_BASE_URL: http://extractor:8001
+      EXTRACTOR_TIMEOUT_MS: ${EXTRACTOR_TIMEOUT_MS:-5000}
+      ALERT_TREND_PCT_THRESHOLD: ${ALERT_TREND_PCT_THRESHOLD:-20}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - '4000:4000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:4000/health").then((r)=>{if(!r.ok)process.exit(1);}).catch(()=>process.exit(1));'
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  acp_agent:
+    build:
+      context: ./services/acp_agent
+      dockerfile: Dockerfile
+    container_name: health-agent-acp-agent
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_BASE_URL: http://api:4000
+      USER_IDS: ${ACP_AGENT_USER_IDS:-11111111-1111-1111-1111-111111111111}
+      INTERVAL_SECONDS: ${ACP_AGENT_INTERVAL_SECONDS:-86400}
+      REQUEST_TIMEOUT_SECONDS: ${ACP_AGENT_REQUEST_TIMEOUT_SECONDS:-15}
+      MAX_RETRIES: ${ACP_AGENT_MAX_RETRIES:-3}
+      RETRY_BACKOFF_SECONDS: ${ACP_AGENT_RETRY_BACKOFF_SECONDS:-2}
+      ACP_ENABLED: ${ACP_ENABLED:-false}
+      ACP_ENV: ${ACP_ENV:-sandbox}
+      ACP_AGENT_NAME: ${ACP_AGENT_NAME:-health-monitor-agent}
+      ACP_ENTITY_ID: ${ACP_ENTITY_ID:-}
+      ACP_PRIVATE_KEY: ${ACP_PRIVATE_KEY:-}
+      ACP_WALLET_ADDRESS: ${ACP_WALLET_ADDRESS:-}
+      ACP_KEYWORDS: ${ACP_KEYWORDS:-health,monitoring,diagnostics}
+      STATUS_HOST: 0.0.0.0
+      STATUS_PORT: 8010
+      LOG_LEVEL: ${ACP_AGENT_LOG_LEVEL:-INFO}
+    ports:
+      - '8010:8010'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8010/health", timeout=2)'
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
 volumes:
   postgres-data:

@@ -37,6 +37,10 @@ export interface AppDependencies {
   monitorService: Pick<MonitoringService, 'runForUser'>;
 }
 
+export interface AppOptions {
+  maxUploadMb?: number;
+}
+
 const toBiomarkerResponse = (record: StoredBiomarkerRecord) => {
   return {
     id: record.id,
@@ -120,15 +124,45 @@ const parseUploadPayload = async (request: FastifyRequest): Promise<UploadPayloa
 
 export const buildApp = (
   dependencies: AppDependencies,
-  logger: FastifyLoggerOptions | boolean = true
+  logger: FastifyLoggerOptions | boolean = true,
+  options: AppOptions = {}
 ): FastifyInstance => {
   const app = Fastify({ logger });
+  const requestStartedAt = new WeakMap<FastifyRequest, number>();
+  const maxUploadBytes = Math.floor((options.maxUploadMb ?? 10) * 1024 * 1024);
+
+  app.addHook('onRequest', (request, _reply, done) => {
+    requestStartedAt.set(request, Date.now());
+    done();
+  });
+
+  app.addHook('onResponse', (request, reply, done) => {
+    const startedAt = requestStartedAt.get(request) ?? Date.now();
+    requestStartedAt.delete(request);
+
+    request.log.info(
+      {
+        request_id: request.id,
+        route: request.routeOptions.url,
+        method: request.method,
+        status: reply.statusCode,
+        duration_ms: Date.now() - startedAt
+      },
+      'request completed'
+    );
+
+    done();
+  });
 
   void app.register(multipart, {
     limits: {
       files: 1,
-      fileSize: 25 * 1024 * 1024
+      fileSize: maxUploadBytes
     }
+  });
+
+  app.get('/health', () => {
+    return { status: 'ok' };
   });
 
   app.post('/v1/reports/upload', async (request, reply) => {

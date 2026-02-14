@@ -45,6 +45,9 @@ const start = async (): Promise<void> => {
     },
     {
       level: env.LOG_LEVEL
+    },
+    {
+      maxUploadMb: env.API_MAX_UPLOAD_MB
     }
   );
 

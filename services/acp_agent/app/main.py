@@ -28,6 +28,11 @@ def parse_args() -> argparse.Namespace:
         action='store_true',
         help='Use with --invoke-run-monitoring to skip monitor API call',
     )
+    parser.add_argument(
+        '--acp-prime',
+        action='store_true',
+        help='Run ACP discoverability priming flow and exit (requires ACP mode + credentials)',
+    )
     return parser.parse_args()
 
 
@@ -113,6 +118,43 @@ def main() -> int:
     )
 
     acp_server = ACPServer(settings=settings, api_client=api_client, logger=logger)
+
+    if args.acp_prime:
+        if active_mode != RuntimeMode.ACP:
+            log_event(
+                logger,
+                logging.ERROR,
+                'ACP priming requires ACP mode with valid credentials.',
+                mode=active_mode.value,
+            )
+            api_client.close()
+            return 1
+
+        selected_users = settings.selected_user_ids(args.user)
+        if not selected_users:
+            log_event(
+                logger,
+                logging.ERROR,
+                'ACP priming requires --user or USER_IDS in environment.',
+            )
+            api_client.close()
+            return 1
+
+        try:
+            result = acp_server.prime_discoverability(selected_users[0])
+            print(json.dumps(result, indent=2))
+            api_client.close()
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            log_event(
+                logger,
+                logging.ERROR,
+                'ACP priming failed',
+                error_type='acp_prime_failed',
+                error_message=str(exc),
+            )
+            api_client.close()
+            return 1
 
     if args.invoke_run_monitoring:
         if not args.user:

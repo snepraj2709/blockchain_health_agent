@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID
 
@@ -34,6 +34,8 @@ class ACPServer:
 
         self._acp_client: Any = None
         self._acp_job_phase: Any = None
+        self._acp_graduation_status: Any = None
+        self._acp_online_status: Any = None
 
     @property
     def started(self) -> bool:
@@ -53,7 +55,7 @@ class ACPServer:
             from virtuals_acp.client import VirtualsACP
             from virtuals_acp.configs.configs import BASE_MAINNET_CONFIG_V2, BASE_SEPOLIA_CONFIG_V2
             from virtuals_acp.contract_clients.contract_client_v2 import ACPContractClientV2
-            from virtuals_acp.models import ACPJobPhase
+            from virtuals_acp.models import ACPGraduationStatus, ACPJobPhase, ACPOnlineStatus
         except Exception as exc:  # noqa: BLE001
             log_event(
                 self._logger,
@@ -75,6 +77,8 @@ class ACPServer:
             )
 
             self._acp_job_phase = ACPJobPhase
+            self._acp_graduation_status = ACPGraduationStatus
+            self._acp_online_status = ACPOnlineStatus
             self._acp_client = VirtualsACP(
                 acp_contract_clients=contract_client,
                 on_new_task=self._on_new_task,
@@ -99,6 +103,72 @@ class ACPServer:
                 error_message=str(exc),
             )
             return False
+
+    def prime_discoverability(self, user_id: str) -> dict[str, Any]:
+        if not self._settings.has_acp_credentials:
+            raise RuntimeError(
+                'ACP credentials are required for priming '
+                '(ACP_ENTITY_ID, ACP_PRIVATE_KEY, ACP_WALLET_ADDRESS).'
+            )
+
+        if not self.started and not self.start():
+            raise RuntimeError('ACP client failed to initialize for priming.')
+
+        if self._acp_client is None:
+            raise RuntimeError('ACP client is unavailable.')
+
+        keyword = (
+            self._settings.acp_keywords[0]
+            if self._settings.acp_keywords
+            else 'health'
+        )
+
+        agents = self._acp_client.browse_agents(
+            keyword=keyword,
+            graduation_status=self._acp_graduation_status.ALL,
+            online_status=self._acp_online_status.ALL,
+            show_hidden_offerings=True,
+            top_k=5,
+        )
+
+        candidate_agent = next((agent for agent in agents if getattr(agent, 'job_offerings', [])), None)
+        if candidate_agent is None:
+            raise RuntimeError(
+                'ACP priming failed: no discoverable agents with job offerings were found for '
+                f'keyword "{keyword}".'
+            )
+
+        offering = candidate_agent.job_offerings[0]
+        service_requirement = {
+            'operation': 'run_monitoring',
+            'userId': user_id,
+            'dryRun': True,
+        }
+
+        job_id = offering.initiate_job(
+            service_requirement=service_requirement,
+            evaluator_address=self._settings.acp_wallet_address,
+            expired_at=datetime.now(tz=timezone.utc) + timedelta(minutes=4),
+        )
+
+        result = {
+            'primed': True,
+            'keyword': keyword,
+            'jobId': job_id,
+            'counterpartyWallet': candidate_agent.wallet_address,
+            'counterpartyAgentId': candidate_agent.id,
+            'operation': service_requirement,
+            'timestamp_utc': datetime.now(timezone.utc).isoformat(),
+        }
+
+        log_event(
+            self._logger,
+            logging.INFO,
+            'ACP discoverability primed',
+            **result,
+        )
+
+        return result
 
     def run_monitoring_operation(self, payload: dict[str, Any], mode_label: str = 'ACP') -> dict[str, Any]:
         operation = RunMonitoringOperation.model_validate(payload)

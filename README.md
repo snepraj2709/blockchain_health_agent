@@ -1,127 +1,149 @@
 # health-agent
 
-Production-oriented monorepo for a health biomarker API.
+Monorepo for deterministic physical-health report ingestion, biomarker monitoring, and alerting.
 
-## Structure
+## Services
 
-- `apps/api`: Fastify + TypeScript API with PostgreSQL persistence
-- `packages/shared`: Shared Zod schemas and biomarker domain types
-- `services/extractor`: Python FastAPI PDF -> biomarkers extractor service
-- `services/acp_agent`: Python ACP/local autonomous monitoring agent runner
+- `apps/api`: Fastify + TypeScript API with PostgreSQL
+- `packages/shared`: shared Zod schemas/types
+- `services/extractor`: Python FastAPI PDF -> normalized biomarkers
+- `services/acp_agent`: Python runner for local autonomous monitoring and Virtuals ACP mode
 
-## Prerequisites
+## Local Run (One Command)
 
-- Node.js 20+
-- npm 10+
+Prerequisites:
+
 - Docker + Docker Compose
 
-## Environment
+Start full stack:
 
 ```bash
-cp .env.example .env
+docker compose up --build
 ```
 
-## Exact Commands
-
-Start db:
+Or with Makefile:
 
 ```bash
-docker compose up -d db
+make up
 ```
 
-Set API environment (extractor URL):
+Stop and remove volumes:
 
 ```bash
-cp .env.example .env
-# Ensure this is set in .env:
-# EXTRACTOR_BASE_URL=http://localhost:8001
+make down
 ```
 
-Install dependencies:
+Tail service logs:
 
 ```bash
-npm install
+make logs
 ```
 
-Run migrations:
+## Health Endpoints
+
+- API: `http://localhost:4000/health`
+- Extractor: `http://localhost:8001/health`
+- ACP Agent: `http://localhost:8010/health`
+
+## End-to-End Demo
+
+1. Pick a user UUID:
 
 ```bash
-npm run migrate:up
+export USER_ID="11111111-1111-1111-1111-111111111111"
 ```
 
-Start extractor locally on port `8001`:
-
-```bash
-cd services/extractor
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn extractor.app:app --host 0.0.0.0 --port 8001
-```
-
-Start api:
-
-```bash
-npm run api:dev
-```
-
-Run ACP agent once (local autonomous):
-
-```bash
-cd services/acp_agent && python -m app.main --once --mode local --user 11111111-1111-1111-1111-111111111111
-```
-
-Sample upload through API (API calls extractor):
+2. Upload a PDF report:
 
 ```bash
 curl -X POST "http://localhost:4000/v1/reports/upload" \
-  -F "userId=11111111-1111-1111-1111-111111111111" \
+  -F "userId=${USER_ID}" \
   -F "file=@/absolute/path/to/report.pdf;type=application/pdf"
 ```
 
-Run tests:
+3. Fetch biomarkers:
 
 ```bash
-npm test
+curl "http://localhost:4000/v1/users/${USER_ID}/biomarkers"
 ```
 
-Run extractor tests:
+4. Run monitoring:
 
 ```bash
-cd services/extractor
-source .venv/bin/activate
-pytest -q
+curl -X POST "http://localhost:4000/v1/users/${USER_ID}/monitor/run"
 ```
 
-For ACP agent setup and ACP mode instructions, see:
+5. Fetch alerts:
+
+```bash
+curl "http://localhost:4000/v1/users/${USER_ID}/alerts"
+```
+
+## Deterministic Smoke Test
+
+```bash
+./scripts/smoke_test.sh
+```
+
+This script boots the stack, uploads a synthetic PDF, runs monitoring, and asserts alerts are created.
+
+## Production Deployment
+
+Use the production compose file:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Full VPS instructions:
+
+- `docs/DEPLOYMENT.md`
+
+Production env template:
+
+- `.env.example.prod`
+
+## Virtuals ACP Setup
+
+ACP setup and verification checklist:
+
+- `docs/VIRTUALS_ACP_SETUP.md`
+
+ACP agent service details:
 
 - `services/acp_agent/README.md`
 
-Stop local stack:
+## CI
+
+GitHub Actions workflow:
+
+- `.github/workflows/ci.yml`
+
+Runs:
+
+- Node typecheck/lint/test
+- Extractor pytest
+- ACP agent pytest
+- Compose image builds
+
+## Useful Commands
+
+Run Node checks locally:
 
 ```bash
-docker compose down
+npm run typecheck
+npm test
 ```
 
-## API Endpoints
-
-- `POST /v1/reports/upload` (multipart: `userId`, `file` as PDF)
-- `GET /v1/users/:userId/biomarkers?name=HbA1c`
-- `GET /v1/users/:userId/alerts`
-- `POST /v1/users/:userId/monitor/run`
-
-## Run Monitoring Manually
+Run Python tests:
 
 ```bash
-curl -X POST http://localhost:4000/v1/users/{userId}/monitor/run
+cd services/extractor && pytest -q
+cd services/acp_agent && pytest -q
 ```
 
-Example response:
+## Known Limitations
 
-```json
-{
-  "evaluatedBiomarkers": 3,
-  "alertsCreated": 2,
-  "alertsSkippedAsDuplicate": 1
-}
-```
+- No automatic cross-unit conversion for biomarkers.
+- Out-of-range checks rely on report-provided reference ranges.
+- Monitoring and alerting logic is deterministic rule-based (no LLM).

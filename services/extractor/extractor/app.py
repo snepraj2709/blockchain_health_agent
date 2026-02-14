@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -72,6 +74,9 @@ def get_settings() -> Settings:
     )
 
 
+logging.basicConfig(level=os.getenv('LOG_LEVEL', 'INFO').upper(), format='%(message)s')
+logger = logging.getLogger('extractor')
+
 app = FastAPI(title='health-agent-extractor', version='0.1.0')
 
 
@@ -87,11 +92,22 @@ async def extract(
     reportId: str | None = Form(default=None),
 ) -> JSONResponse:
     del userId, reportId
+    started_at = time.monotonic()
 
     settings = get_settings()
 
     content_type = (file.content_type or '').lower()
     if content_type not in {'application/pdf', 'application/x-pdf'}:
+        _log_event(
+            logging.WARNING,
+            'extract request rejected',
+            parser='deterministic',
+            pages=0,
+            warnings=[],
+            duration_ms=_duration_ms(started_at),
+            error_type='invalid_file_type',
+            error_message='Only PDF uploads are supported.',
+        )
         raise HTTPException(
             status_code=400,
             detail={
@@ -100,7 +116,20 @@ async def extract(
             },
         )
 
-    pdf_bytes = await _read_file_limited(file, settings.max_pdf_bytes)
+    try:
+        pdf_bytes = await _read_file_limited(file, settings.max_pdf_bytes)
+    except HTTPException as exc:
+        _log_event(
+            logging.WARNING,
+            'extract request rejected',
+            parser='deterministic',
+            pages=0,
+            warnings=[],
+            duration_ms=_duration_ms(started_at),
+            error_type='request_validation_error',
+            error_message=str(exc.detail),
+        )
+        raise
 
     try:
         deterministic = await asyncio.wait_for(
@@ -108,6 +137,16 @@ async def extract(
             timeout=settings.request_timeout_sec,
         )
     except TimeoutError as exc:
+        _log_event(
+            logging.ERROR,
+            'extract request failed',
+            parser='deterministic',
+            pages=0,
+            warnings=[],
+            duration_ms=_duration_ms(started_at),
+            error_type='extractor_timeout',
+            error_message='PDF extraction timed out.',
+        )
         raise HTTPException(
             status_code=504,
             detail={
@@ -118,6 +157,16 @@ async def extract(
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
+        _log_event(
+            logging.ERROR,
+            'extract request failed',
+            parser='deterministic',
+            pages=0,
+            warnings=[],
+            duration_ms=_duration_ms(started_at),
+            error_type='extractor_parse_error',
+            error_message=str(exc),
+        )
         raise HTTPException(
             status_code=422,
             detail={
@@ -143,6 +192,16 @@ async def extract(
             settings=settings,
         )
         if llm_result is not None:
+            _log_event(
+                logging.INFO,
+                'extract request completed',
+                parser='llm_fallback',
+                pages=llm_result.meta.pages,
+                warnings=llm_result.meta.warnings,
+                warnings_count=len(llm_result.meta.warnings),
+                biomarker_count=len(llm_result.biomarkers),
+                duration_ms=_duration_ms(started_at),
+            )
             return JSONResponse(status_code=200, content=llm_result.model_dump(mode='json'))
 
         deterministic.warnings.append(
@@ -150,6 +209,17 @@ async def extract(
         )
 
     if not deterministic.biomarkers:
+        _log_event(
+            logging.WARNING,
+            'extract request produced no biomarkers',
+            parser='deterministic',
+            pages=deterministic.pages,
+            warnings=deterministic.warnings,
+            warnings_count=len(deterministic.warnings),
+            duration_ms=_duration_ms(started_at),
+            error_type='no_biomarkers_found',
+            error_message='Could not confidently extract at least one biomarker from this PDF.',
+        )
         raise HTTPException(
             status_code=422,
             detail={
@@ -168,7 +238,30 @@ async def extract(
         ),
     )
 
+    _log_event(
+        logging.INFO,
+        'extract request completed',
+        parser='deterministic',
+        pages=response.meta.pages,
+        warnings=response.meta.warnings,
+        warnings_count=len(response.meta.warnings),
+        biomarker_count=len(response.biomarkers),
+        duration_ms=_duration_ms(started_at),
+    )
+
     return JSONResponse(status_code=200, content=response.model_dump(mode='json'))
+
+
+def _duration_ms(started_at: float) -> int:
+    return int((time.monotonic() - started_at) * 1000)
+
+
+def _log_event(level: int, message: str, **fields: Any) -> None:
+    payload = {
+        'timestamp_utc': datetime.now(timezone.utc).isoformat(),
+        **fields,
+    }
+    logger.log(level, json.dumps({'message': message, **payload}, ensure_ascii=True))
 
 
 async def _read_file_limited(file: UploadFile, max_bytes: int) -> bytes:

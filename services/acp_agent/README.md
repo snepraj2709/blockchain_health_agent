@@ -1,17 +1,19 @@
 # ACP Agent Runner
 
-Python service that autonomously triggers physical health monitoring in `apps/api`.
+Python service that triggers physical-health monitoring in `apps/api`.
 
-- Mode 1: `LOCAL_AUTONOMOUS` (default fallback)
-- Mode 2: `ACP` (official `virtuals-acp` callback wiring)
+Runtime modes:
 
-## Folder Structure
+- `LOCAL_AUTONOMOUS`: scheduled loop, no ACP credentials required.
+- `ACP`: Virtuals ACP SDK callback mode for ACP task handling.
 
-- `app/config.py`: environment and runtime mode resolution
-- `app/http_client.py`: monitor API client + retry policy
-- `app/monitor_loop.py`: scheduled monitoring loop + in-memory status cache
-- `app/acp_server.py`: ACP SDK integration + `run_monitoring` operation handler
-- `app/main.py`: CLI entrypoint and optional status server
+## Capabilities
+
+- Scheduled monitoring loop: calls `POST /v1/users/{userId}/monitor/run`
+- ACP operation handler: strict payload `{operation:"run_monitoring",userId,dryRun}`
+- Optional status endpoints:
+  - `GET /health`
+  - `GET /status`
 
 ## Requirements
 
@@ -21,7 +23,7 @@ Python service that autonomously triggers physical health monitoring in `apps/ap
 
 ```bash
 cd /Users/snehaprajapati/Desktop/Sneha_Develop/blockchain_health_agent/services/acp_agent
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
@@ -29,26 +31,23 @@ cp .env.example .env
 
 ## Environment Variables
 
-`services/acp_agent/.env.example` includes all supported vars:
-
-- `API_BASE_URL` (default `http://localhost:4000`)
-- `USER_IDS` (comma-separated UUIDs)
-- `INTERVAL_SECONDS`
-- `REQUEST_TIMEOUT_SECONDS`
-- `MAX_RETRIES`
-- `RETRY_BACKOFF_SECONDS`
-- `ACP_ENABLED`
-- `ACP_ENV` (`sandbox` or `mainnet`)
+- `API_BASE_URL` default `http://localhost:4000`
+- `USER_IDS` comma-separated UUID list
+- `INTERVAL_SECONDS` default `86400`
+- `REQUEST_TIMEOUT_SECONDS` default `15`
+- `MAX_RETRIES` default `3`
+- `RETRY_BACKOFF_SECONDS` default `2`
+- `ACP_ENABLED` default `true`
+- `ACP_ENV` `sandbox|mainnet` (default `sandbox`)
 - `ACP_AGENT_NAME`
 - `ACP_ENTITY_ID`
 - `ACP_PRIVATE_KEY`
 - `ACP_WALLET_ADDRESS`
 - `ACP_KEYWORDS`
-- `STATUS_HOST`
-- `STATUS_PORT`
+- `STATUS_HOST` / `STATUS_PORT`
 - `LOG_LEVEL`
 
-## Run Local Autonomous Mode (No ACP Credentials Needed)
+## Local Autonomous Mode
 
 Run once:
 
@@ -56,65 +55,52 @@ Run once:
 python -m app.main --once
 ```
 
-Run continuously:
+Run continuous loop:
 
 ```bash
 python -m app.main
 ```
 
-Run one specific user:
+Run one user:
 
 ```bash
-python -m app.main --once --user 11111111-1111-1111-1111-111111111111 --mode local
+python -m app.main --once --mode local --user 11111111-1111-1111-1111-111111111111
 ```
 
-## ACP Mode (Sandbox Ready)
+## ACP Mode (Sandbox)
 
-ACP mode uses official SDK interfaces:
+Uses official ACP Python SDK interfaces:
 
 - `VirtualsACP`
 - `ACPContractClientV2`
-- `on_new_task(job, memo_to_sign)`
+- `on_new_task(job, memo_to_sign)` callback
 
-Set these required ACP vars:
-
-- `ACP_ENTITY_ID`
-- `ACP_PRIVATE_KEY`
-- `ACP_WALLET_ADDRESS`
-
-Then run:
+Start ACP mode:
 
 ```bash
 python -m app.main --mode acp
 ```
 
-If ACP credentials are missing or invalid, the service automatically falls back to `LOCAL_AUTONOMOUS` mode without crashing.
+If ACP credentials are missing, service deterministically falls back to local mode for standard runs. For priming, missing credentials cause a hard failure.
 
-Sandbox prerequisites (manual):
+## ACP Register + Credential Steps
 
-- Register/wallet onboarding in Virtuals ACP portal and builder docs
-- Keep credentials in `.env`
+Follow official docs (no custom flow):
 
-References:
+- Register Agent: https://whitepaper.virtuals.io/acp-product-resources/acp-dev-onboarding-guide/set-up-agent-profile/register-agent
+- ACP onboarding: https://whitepaper.virtuals.io/acp-product-resources/acp-dev-onboarding-guide
+- ACP SDK docs: https://whitepaper.virtuals.io/acp-product-resources/acp-dev-onboarding-guide/customize-agent/simulate-agent-with-code/acp-sdk/python
 
-- [ACP onboarding guide](https://whitepaper.virtuals.io/acp-product-resources/acp-dev-onboarding-guide)
-- [ACP Python SDK](https://whitepaper.virtuals.io/acp-product-resources/acp-dev-onboarding-guide/customize-agent/simulate-agent-with-code/acp-sdk/python)
+Set required credentials in environment:
 
-## Local ACP Operation Self-Test
+- `ACP_ENTITY_ID`
+- `ACP_PRIVATE_KEY`
+- `ACP_WALLET_ADDRESS`
+- `ACP_ENV=sandbox`
 
-Dry-run (no API call):
+## ACP `run_monitoring` Operation Contract
 
-```bash
-python -m app.main --invoke-run-monitoring --user 11111111-1111-1111-1111-111111111111 --dry-run
-```
-
-Live call:
-
-```bash
-python -m app.main --invoke-run-monitoring --user 11111111-1111-1111-1111-111111111111
-```
-
-Expected strict payload shape used internally and for ACP jobs:
+Payload accepted from ACP job requirement:
 
 ```json
 {
@@ -124,14 +110,45 @@ Expected strict payload shape used internally and for ACP jobs:
 }
 ```
 
-## Optional Status Endpoints
+Behavior:
 
-When running, local status endpoints are served on `STATUS_PORT` (default `8010`):
+- `dryRun=true`: returns planned API request details only.
+- `dryRun=false`: calls API monitor endpoint and returns monitor result JSON.
 
-- `GET /health` -> `{ "status": "ok" }`
-- `GET /status` -> mode + last cycle summary + per-user last results
+## ACP Discoverability Priming
 
-## Run Tests
+Run one priming action (official SDK flow: browse agents + initiate one job via offering):
+
+```bash
+python -m app.main --mode acp --user 11111111-1111-1111-1111-111111111111 --acp-prime
+```
+
+Priming fails with clear error if:
+
+- ACP credentials are missing
+- No discoverable agents with job offerings are found for `ACP_KEYWORDS`
+
+## Local Operation Self-Test
+
+Dry-run path:
+
+```bash
+python -m app.main --invoke-run-monitoring --user 11111111-1111-1111-1111-111111111111 --dry-run
+```
+
+Live API call path:
+
+```bash
+python -m app.main --invoke-run-monitoring --user 11111111-1111-1111-1111-111111111111
+```
+
+## Network and Reachability Notes
+
+- ACP SDK mode is outbound websocket/client driven.
+- Basic ACP callback behavior does not require exposing a public HTTP callback endpoint from this service.
+- For sandbox observability/demo access, a reverse proxy/domain (or short-lived tunnel) can still be used if needed.
+
+## Tests
 
 ```bash
 pytest -q
@@ -139,33 +156,14 @@ pytest -q
 
 ## End-to-End Manual Verification
 
-1. Start Postgres:
+1. Start stack:
 
 ```bash
 cd /Users/snehaprajapati/Desktop/Sneha_Develop/blockchain_health_agent
-docker compose up -d db
+docker compose up -d --build
 ```
 
-2. Start extractor:
-
-```bash
-cd /Users/snehaprajapati/Desktop/Sneha_Develop/blockchain_health_agent/services/extractor
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn extractor.app:app --host 0.0.0.0 --port 8001
-```
-
-3. Start API:
-
-```bash
-cd /Users/snehaprajapati/Desktop/Sneha_Develop/blockchain_health_agent
-npm install
-npm run migrate:up
-npm run api:dev
-```
-
-4. Upload a PDF report:
+2. Upload report through API:
 
 ```bash
 curl -X POST "http://localhost:4000/v1/reports/upload" \
@@ -173,7 +171,7 @@ curl -X POST "http://localhost:4000/v1/reports/upload" \
   -F "file=@/absolute/path/to/report.pdf;type=application/pdf"
 ```
 
-5. Run ACP agent once:
+3. Run monitor once via agent:
 
 ```bash
 cd /Users/snehaprajapati/Desktop/Sneha_Develop/blockchain_health_agent/services/acp_agent
@@ -181,7 +179,7 @@ source .venv/bin/activate
 python -m app.main --once --mode local --user 11111111-1111-1111-1111-111111111111
 ```
 
-6. Verify alerts:
+4. Verify alerts:
 
 ```bash
 curl "http://localhost:4000/v1/users/11111111-1111-1111-1111-111111111111/alerts"
