@@ -10,11 +10,9 @@ interface AlertRow {
   biomarker_name: BiomarkerName;
   kind: AlertKind;
   severity: AlertSeverity;
-  title: string;
   message: string;
   status: 'open' | 'resolved';
   created_at: Date;
-  updated_at: Date;
 }
 
 const toDate = (value: Date | string): Date => {
@@ -27,12 +25,10 @@ const rowToStoredAlert = (row: AlertRow): StoredAlert => {
     userId: row.user_id,
     biomarkerName: row.biomarker_name,
     kind: row.kind,
-    severity: row.severity,
-    title: row.title,
+    severity: row.severity.toUpperCase() as AlertSeverity,
     message: row.message,
     status: row.status,
-    createdAt: toDate(row.created_at),
-    updatedAt: toDate(row.updated_at)
+    createdAt: toDate(row.created_at)
   };
 };
 
@@ -57,11 +53,9 @@ export class AlertRepository {
           biomarker_name,
           kind,
           severity,
-          title,
           message,
           status,
-          created_at,
-          updated_at
+          created_at
         FROM alerts
         WHERE user_id = $1
           AND status = 'open'
@@ -77,7 +71,8 @@ export class AlertRepository {
     userId: string,
     biomarkerName: BiomarkerName,
     kind: AlertKind,
-    title: string,
+    severity: AlertSeverity,
+    message: string,
     db: Queryable = this.pool
   ): Promise<boolean> {
     const result = await db.query(
@@ -87,11 +82,12 @@ export class AlertRepository {
         WHERE user_id = $1
           AND biomarker_name = $2
           AND kind = $3
-          AND title = $4
+          AND severity = $4
+          AND message = $5
           AND status = 'open'
         LIMIT 1
       `,
-      [userId, biomarkerName, kind, title]
+      [userId, biomarkerName, kind, severity, message]
     );
 
     return (result.rowCount ?? 0) > 0;

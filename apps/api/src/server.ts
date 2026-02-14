@@ -1,12 +1,13 @@
 import { buildApp } from './app';
 import { loadEnv } from './config/env';
 import { createPool } from './db';
+import { buildMonitoringService } from './monitoring/monitoring.service';
+import { PgMonitoringRepository } from './monitoring/repository';
 import { AlertRepository } from './repositories/alertRepository';
 import { BiomarkerRepository } from './repositories/biomarkerRepository';
 import { ReportRepository } from './repositories/reportRepository';
 import { UserRepository } from './repositories/userRepository';
 import { ExtractorClient } from './services/extractorClient';
-import { MonitorService } from './services/monitorService';
 import { ReportIngestionService } from './services/reportIngestionService';
 
 const start = async (): Promise<void> => {
@@ -28,9 +29,9 @@ const start = async (): Promise<void> => {
     extractorClient
   );
 
-  const monitorService = new MonitorService(
-    biomarkerRepository,
-    alertRepository,
+  const monitoringRepository = new PgMonitoringRepository(pool);
+  const monitorService = buildMonitoringService(
+    monitoringRepository,
     env.ALERT_TREND_PCT_THRESHOLD
   );
 

@@ -99,3 +99,19 @@ docker compose down
 - `GET /v1/users/:userId/biomarkers?name=HbA1c`
 - `GET /v1/users/:userId/alerts`
 - `POST /v1/users/:userId/monitor/run`
+
+## Run Monitoring Manually
+
+```bash
+curl -X POST http://localhost:4000/v1/users/{userId}/monitor/run
+```
+
+Example response:
+
+```json
+{
+  "evaluatedBiomarkers": 3,
+  "alertsCreated": 2,
+  "alertsSkippedAsDuplicate": 1
+}
+```

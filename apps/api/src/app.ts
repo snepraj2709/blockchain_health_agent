@@ -18,7 +18,7 @@ import { ExtractorUnavailableError } from './errors';
 import type { AlertRepository } from './repositories/alertRepository';
 import type { BiomarkerRepository } from './repositories/biomarkerRepository';
 import type { UserRepository } from './repositories/userRepository';
-import type { MonitorService } from './services/monitorService';
+import type { MonitoringService } from './monitoring/monitoring.service';
 import type { ReportIngestionService } from './services/reportIngestionService';
 import type { StoredAlert, StoredBiomarkerRecord } from './types/domain';
 
@@ -34,7 +34,7 @@ export interface AppDependencies {
   biomarkerRepository: Pick<BiomarkerRepository, 'listByUser'>;
   alertRepository: Pick<AlertRepository, 'listOpenByUser'>;
   reportIngestionService: Pick<ReportIngestionService, 'ingest'>;
-  monitorService: Pick<MonitorService, 'runForUser'>;
+  monitorService: Pick<MonitoringService, 'runForUser'>;
 }
 
 const toBiomarkerResponse = (record: StoredBiomarkerRecord) => {
@@ -59,11 +59,9 @@ const toAlertResponse = (alert: StoredAlert) => {
     biomarkerName: alert.biomarkerName,
     kind: alert.kind,
     severity: alert.severity,
-    title: alert.title,
     message: alert.message,
     status: alert.status,
-    createdAt: alert.createdAt.toISOString(),
-    updatedAt: alert.updatedAt.toISOString()
+    createdAt: alert.createdAt.toISOString()
   };
 };
 
@@ -243,8 +241,22 @@ export const buildApp = (
       return reply.status(404).send({ message: 'User not found.' });
     }
 
+    const startedAt = Date.now();
+    request.log.info({ userId: params.data.userId }, 'monitoring started');
+
     const result = await dependencies.monitorService.runForUser(params.data.userId);
     const response = MonitorRunResponseSchema.parse(result);
+
+    request.log.info(
+      {
+        userId: params.data.userId,
+        evaluatedBiomarkers: response.evaluatedBiomarkers,
+        alertsCreated: response.alertsCreated,
+        alertsSkippedAsDuplicate: response.alertsSkippedAsDuplicate,
+        duration_ms: Date.now() - startedAt
+      },
+      'monitoring completed'
+    );
 
     return reply.send(response);
   });

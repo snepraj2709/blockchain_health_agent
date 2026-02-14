@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AlertSchema,
   ExtractorResponseSchema,
   GetBiomarkersQuerySchema,
   MonitorRunResponseSchema,
@@ -48,10 +49,26 @@ describe('shared schemas', () => {
 
     const monitor = MonitorRunResponseSchema.parse({
       evaluatedBiomarkers: 2,
-      alertsCreated: 1
+      alertsCreated: 1,
+      alertsSkippedAsDuplicate: 0
     });
 
     expect(extractor.biomarkers).toHaveLength(1);
     expect(monitor.alertsCreated).toBe(1);
+  });
+
+  it('validates alert schema with uppercase severity', () => {
+    const alert = AlertSchema.parse({
+      id: 'd6a32028-ef42-4f4a-b191-f6d95e340d31',
+      userId: 'f0d5f414-2548-4f7b-9d36-91f4a1d8b92e',
+      biomarkerName: 'HbA1c',
+      severity: 'HIGH',
+      kind: 'out_of_range',
+      message: 'HbA1c value 6.2% exceeds upper reference limit 5.6%.',
+      status: 'open',
+      createdAt: '2025-01-01T10:00:00.000Z'
+    });
+
+    expect(alert.severity).toBe('HIGH');
   });
 });

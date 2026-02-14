@@ -49,7 +49,8 @@ export type GetAlertsResponse = z.infer<typeof GetAlertsResponseSchema>;
 
 export const MonitorRunResponseSchema = z.object({
   evaluatedBiomarkers: z.number().int().nonnegative(),
-  alertsCreated: z.number().int().nonnegative()
+  alertsCreated: z.number().int().nonnegative(),
+  alertsSkippedAsDuplicate: z.number().int().nonnegative()
 });
 
 export type MonitorRunResponse = z.infer<typeof MonitorRunResponseSchema>;

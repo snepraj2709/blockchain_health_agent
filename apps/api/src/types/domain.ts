@@ -26,9 +26,7 @@ export interface StoredAlert {
   biomarkerName: BiomarkerName;
   kind: AlertKind;
   severity: AlertSeverity;
-  title: string;
   message: string;
   status: AlertStatus;
   createdAt: Date;
-  updatedAt: Date;
 }

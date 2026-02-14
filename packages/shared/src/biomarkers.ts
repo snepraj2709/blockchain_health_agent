@@ -50,7 +50,7 @@ export type BiomarkerRecord = z.infer<typeof BiomarkerRecordSchema>;
 export const AlertKindSchema = z.enum(['out_of_range', 'trend']);
 export type AlertKind = z.infer<typeof AlertKindSchema>;
 
-export const AlertSeveritySchema = z.enum(['low', 'medium', 'high']);
+export const AlertSeveritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH']);
 export type AlertSeverity = z.infer<typeof AlertSeveritySchema>;
 
 export const AlertStatusSchema = z.enum(['open', 'resolved']);
@@ -62,11 +62,9 @@ export const AlertSchema = z.object({
   biomarkerName: BiomarkerNameSchema,
   kind: AlertKindSchema,
   severity: AlertSeveritySchema,
-  title: z.string().min(1),
   message: z.string().min(1),
   status: AlertStatusSchema,
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime()
+  createdAt: z.string().datetime()
 });
 
 export type Alert = z.infer<typeof AlertSchema>;
